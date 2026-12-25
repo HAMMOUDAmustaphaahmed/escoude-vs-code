@@ -4,8 +4,6 @@ A lightweight side panel for VS Code and [code-server](https://github.com/coder/
 
 No account, no server, no telemetry. Everything is stored locally as text.
 
-![tabs: Tasks · Conversations · Agents · History](media/icone.svg)
-
 ## Features
 
 - **Tasks** — view them as a **list** or a **kanban board** with drag-and-drop across *To do / In progress / In review / Done*. Each task is a Markdown file with front matter (`title`, `status`, `assignee`, `agent`), so tasks live in version-friendly text and any tool can edit them. **Edit a task inline** (title, status, assignee, description) from the panel, and **link it to a conversation**.

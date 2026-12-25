@@ -3,7 +3,7 @@
   "displayName": "Escouade",
   "description": "A side panel for tasks (list + kanban), Claude Code conversations, agents in git worktrees, and a change history — backed by plain .md files in your workspace.",
   "version": "0.2.0",
-  "publisher": "your-publisher-id",
+  "publisher": "hammoudaahmedmustapha-dev",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/HAMMOUDAmustaphaahmed/escoude-vs-code.git" },
   "bugs": { "url": "https://github.com/HAMMOUDAmustaphaahmed/escoude-vs-code/issues" },
