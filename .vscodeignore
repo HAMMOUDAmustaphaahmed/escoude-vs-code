@@ -5,3 +5,11 @@ test.js
 build-vsix.py
 **/*.vsix
 **/.DS_Store
+package-lock.json
+node_modules/**/*.map
+node_modules/**/*.ts
+node_modules/**/*.mts
+node_modules/**/*.cts
+node_modules/**/*.mjs
+node_modules/**/*.md
+node_modules/**/src/**

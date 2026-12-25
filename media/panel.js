@@ -1,5 +1,6 @@
 // Escouade - webview script (vanilla, no dependencies, CSP-compliant: no inline handlers).
 // v0.2.0: inline task editing, task<->conversation link, Agents tab (worktree runs).
+// v0.3.0: Chat tab (Claude through the local CLI or the API).
 (function () {
   'use strict';
   const vscode = acquireVsCodeApi();
@@ -8,6 +9,8 @@
   let taskView = 'kanban';
   let selection = null;   // id of the task being edited, or null
   let error = '';
+  let chat = { backend: 'cli', model: '', hasKey: false, busy: false, log: [] };
+  let chatDraft = '';
 
   const $ = (tag, cls, txt) => { const n = document.createElement(tag); if (cls) n.className = cls; if (txt != null) n.textContent = txt; return n; };
   const post = (m) => vscode.postMessage(m);
@@ -22,7 +25,14 @@
 
   window.addEventListener('message', (ev) => {
     const m = ev.data;
-    if (m.type === 'state') { state = m.state; error = ''; render(); }
+    if (m.type === 'state') {
+      state = m.state; error = '';
+      if (tab !== 'chat') render();   // the chat does not depend on the board; re-rendering would steal focus
+    }
+    else if (m.type === 'chat') { chat = m.chat; if (tab === 'chat') render(); }
+    else if (m.type === 'chat-delta') { chatAppend('assistant', m.text, true); }
+    else if (m.type === 'chat-note') { chatAppend(m.kind, m.text, false); }
+    else if (m.type === 'chat-discard') { if (chat.log.length && chat.log[chat.log.length - 1].role === 'assistant') chat.log.pop(); if (tab === 'chat') render(); }
     else if (m.type === 'conversation') { showConversation(m.summary); }
     else if (m.type === 'error') { error = m.message; render(); }
   });
@@ -37,6 +47,7 @@
     view.textContent = '';
     if (error) view.appendChild($('div', 'err', error));
     if (tab === 'tasks') { if (selection) renderEdit(view); else renderTasks(view); }
+    else if (tab === 'chat') renderChat(view);
     else if (tab === 'conversations') renderConversations(view);
     else if (tab === 'agents') renderAgents(view);
     else if (tab === 'history') renderHistory(view);
@@ -174,6 +185,80 @@
     if (!state.worktrees) view.appendChild($('div', 'note', 'Tip: open the git repo as the workspace folder to enable launching agents in a worktree.'));
   }
 
+  // --- Chat ------------------------------------------------------------------------------------
+  function bubble(entry) {
+    const b = $('div', 'msg m-' + entry.role, entry.text);
+    return b;
+  }
+  function chatScroll() { window.scrollTo(0, document.body.scrollHeight); }
+  // Adds text to the transcript without re-rendering the tab (keeps the draft and the focus).
+  function chatAppend(role, text, merge) {
+    const last = chat.log[chat.log.length - 1];
+    const merged = merge && last && last.role === role;
+    if (merged) last.text += text; else chat.log.push({ role: role, text: text });
+    const log = document.getElementById('chat-log');
+    if (tab !== 'chat' || !log) return;
+    const hint = log.querySelector('.empty'); if (hint) hint.remove();
+    if (merged && log.lastChild) log.lastChild.textContent = chat.log[chat.log.length - 1].text;
+    else log.appendChild(bubble(chat.log[chat.log.length - 1]));
+    chatScroll();
+  }
+  function chatSend() {
+    const text = chatDraft.trim();
+    if (!text || chat.busy) return;
+    chatDraft = '';
+    post({ cmd: 'chat-send', text: text });
+  }
+
+  function renderChat(view) {
+    const bar = $('div', 'bar');
+    const seg = $('div', 'seg');
+    [['cli', 'Claude CLI'], ['api', 'API key']].forEach((p) => {
+      const b = $('button', p[0] === chat.backend ? 'active' : '', p[1]);
+      b.addEventListener('click', () => { if (p[0] !== chat.backend) post({ cmd: 'chat-backend', backend: p[0] }); });
+      seg.appendChild(b);
+    });
+    bar.appendChild(seg);
+    if (chat.backend === 'api') bar.appendChild($('span', 'chip', chat.model));
+    bar.appendChild($('span', 'spacer'));
+    const fresh = $('button', 'btn quiet', 'New chat'); fresh.addEventListener('click', () => post({ cmd: 'chat-new' })); bar.appendChild(fresh);
+    view.appendChild(bar);
+
+    const info = $('div', 'chat-info');
+    if (chat.backend === 'cli') {
+      info.appendChild($('span', '', 'Uses the claude CLI on this machine, with the account it is logged in to (your Claude subscription or a Console account).'));
+    } else if (chat.hasKey) {
+      info.appendChild($('span', '', 'Uses the Claude API with your stored key; usage is billed to that key\'s organization. '));
+      const ch = $('button', 'link', 'Change key'); ch.addEventListener('click', () => post({ cmd: 'chat-set-key' })); info.appendChild(ch);
+      info.appendChild(document.createTextNode(' · '));
+      const rm = $('button', 'link', 'Remove key'); rm.addEventListener('click', () => post({ cmd: 'chat-clear-key' })); info.appendChild(rm);
+    } else {
+      info.appendChild($('span', '', 'No API key stored. Without one, the credentials found in your environment are used (ANTHROPIC_API_KEY, or an `ant auth login` sign-in). '));
+      const set = $('button', 'link', 'Set API key'); set.addEventListener('click', () => post({ cmd: 'chat-set-key' })); info.appendChild(set);
+    }
+    view.appendChild(info);
+
+    const log = $('div'); log.id = 'chat-log';
+    if (!chat.log.length) log.appendChild($('div', 'empty', 'Ask Claude to create, split, move or summarize your tasks.'));
+    chat.log.forEach((e) => log.appendChild(bubble(e)));
+    view.appendChild(log);
+
+    const box = $('div', 'composer');
+    const input = $('textarea'); input.placeholder = 'Message Claude…'; input.value = chatDraft; input.rows = 2;
+    input.addEventListener('input', () => { chatDraft = input.value; });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); chatSend(); } });
+    box.appendChild(input);
+    if (chat.busy) {
+      const stop = $('button', 'btn danger', 'Stop'); stop.addEventListener('click', () => post({ cmd: 'chat-stop' })); box.appendChild(stop);
+    } else {
+      const send = $('button', 'btn', 'Send'); send.addEventListener('click', chatSend); box.appendChild(send);
+    }
+    view.appendChild(box);
+    if (chat.busy) view.appendChild($('div', 'chat-info', 'Claude is working…'));
+    input.focus();
+    chatScroll();
+  }
+
   // --- Conversations ---------------------------------------------------------------------------
   function renderConversations(view) {
     if (!state.conversations.length) { view.appendChild($('div', 'empty', 'No Claude Code conversations found for this workspace.')); return; }
@@ -259,4 +344,5 @@
   }
 
   post({ cmd: 'refresh' });
+  post({ cmd: 'chat-sync' });
 })();

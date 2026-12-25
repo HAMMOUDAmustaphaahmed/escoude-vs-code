@@ -1,41 +1,98 @@
 {
   "name": "escouade",
   "displayName": "Escouade",
-  "description": "A side panel for tasks (list + kanban), Claude Code conversations, agents in git worktrees, and a change history — backed by plain .md files in your workspace.",
-  "version": "0.2.0",
+  "description": "A side panel for tasks (list + kanban), a chat with Claude to manage them (local Claude CLI or API key), Claude Code conversations, agents in git worktrees, and a change history — backed by plain .md files.",
+  "version": "0.3.0",
   "publisher": "hammoudaahmedmustapha-dev",
   "license": "MIT",
-  "repository": { "type": "git", "url": "https://github.com/HAMMOUDAmustaphaahmed/escoude-vs-code.git" },
-  "bugs": { "url": "https://github.com/HAMMOUDAmustaphaahmed/escoude-vs-code/issues" },
-  "keywords": ["tasks", "kanban", "todo", "agents", "claude", "markdown"],
-  "engines": { "vscode": "^1.94.0" },
-  "categories": ["Other", "Notebooks"],
-  "activationEvents": ["onStartupFinished"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/HAMMOUDAmustaphaahmed/escoude-vs-code.git"
+  },
+  "bugs": {
+    "url": "https://github.com/HAMMOUDAmustaphaahmed/escoude-vs-code/issues"
+  },
+  "keywords": [
+    "tasks",
+    "kanban",
+    "todo",
+    "agents",
+    "claude",
+    "chat",
+    "markdown"
+  ],
+  "engines": {
+    "vscode": "^1.94.0"
+  },
+  "categories": [
+    "Other",
+    "Notebooks"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "main": "./extension.js",
   "capabilities": {
-    "untrustedWorkspaces": { "supported": true },
+    "untrustedWorkspaces": {
+      "supported": true
+    },
     "virtualWorkspaces": true
   },
   "contributes": {
     "viewsContainers": {
       "activitybar": [
-        { "id": "escouade", "title": "Escouade", "icon": "media/icone.svg" }
+        {
+          "id": "escouade",
+          "title": "Escouade",
+          "icon": "media/icone.svg"
+        }
       ]
     },
     "views": {
       "escouade": [
-        { "id": "escouade.panel", "name": "Escouade", "type": "webview" }
+        {
+          "id": "escouade.panel",
+          "name": "Escouade",
+          "type": "webview"
+        }
       ]
     },
     "commands": [
-      { "command": "escouade.open", "title": "Escouade: Open panel" },
-      { "command": "escouade.newTask", "title": "Escouade: New task", "icon": "$(add)" },
-      { "command": "escouade.refresh", "title": "Escouade: Refresh", "icon": "$(refresh)" }
+      {
+        "command": "escouade.open",
+        "title": "Escouade: Open panel"
+      },
+      {
+        "command": "escouade.newTask",
+        "title": "Escouade: New task",
+        "icon": "$(add)"
+      },
+      {
+        "command": "escouade.refresh",
+        "title": "Escouade: Refresh",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "escouade.setApiKey",
+        "title": "Escouade: Set Claude API key"
+      },
+      {
+        "command": "escouade.clearApiKey",
+        "title": "Escouade: Remove Claude API key"
+      }
     ],
     "menus": {
       "view/title": [
-        { "command": "escouade.newTask", "when": "view == escouade.panel", "group": "navigation@1" },
-        { "command": "escouade.refresh", "when": "view == escouade.panel", "group": "navigation@2" }
+        {
+          "command": "escouade.newTask",
+          "when": "view == escouade.panel",
+          "group": "navigation@1"
+        },
+        {
+          "command": "escouade.refresh",
+          "when": "view == escouade.panel",
+          "group": "navigation@2"
+        }
       ]
     },
     "configuration": {
@@ -45,8 +102,46 @@
           "type": "string",
           "default": "",
           "description": "Absolute path to the data directory holding tasks/, reference/ and history.jsonl. Leave empty to use ~/.escouade."
+        },
+        "escouade.chat.backend": {
+          "type": "string",
+          "enum": [
+            "cli",
+            "api"
+          ],
+          "default": "cli",
+          "enumDescriptions": [
+            "The claude CLI installed on this machine, with the account it is logged in to (a Claude subscription or a Console account).",
+            "The Claude API, with an API key stored through \"Escouade: Set Claude API key\"."
+          ],
+          "description": "How the Chat tab talks to Claude."
+        },
+        "escouade.chat.model": {
+          "type": "string",
+          "default": "claude-opus-5-6",
+          "description": "Model used by the Chat tab with the API backend (for example claude-opus-5-6, claude-sonnet-5-6, claude-haiku-5-5). The CLI backend uses the CLI's own model setting."
+        },
+        "escouade.chat.effort": {
+          "type": "string",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "default": "medium",
+          "description": "How much thinking the API backend spends on each reply. Higher is slower and costs more."
+        },
+        "escouade.claudePath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the claude CLI, used by the Chat tab and by agent runs. Leave empty to use `claude` from PATH."
         }
       }
     }
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0"
   }
 }

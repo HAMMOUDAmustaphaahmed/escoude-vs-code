@@ -1,15 +1,17 @@
-// Plain-Node tests for lib.js (no test framework). Run: node test.js
+// Plain-Node tests for lib.js and the pure parts of chat.js (no test framework). Run: node test.js
 'use strict';
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const L = require('./lib.js');
+const C = require('./chat.js');
 
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'escouade-test-'));
 let passed = 0;
 const ok = (cond, msg) => { assert.ok(cond, msg); console.log('ok   ' + msg); passed++; };
 
+(async () => {
 try {
   L.ensureDirs(ROOT);
 
@@ -62,7 +64,67 @@ try {
   const ag = L.listAgents(home, null);
   ok(ag.length === 1 && ag[0].name === 'reviewer' && ag[0].description === 'reviews code', 'agents listed');
 
+  // --- chat.js: tool validation and execution (API backend) ------------------------------------
+  ok(C.validateInput('create_task', { title: 'A' }) === '', 'valid tool input accepted');
+  ok(C.validateInput('create_task', {}) !== '' && C.validateInput('create_task', { title: '  ' }) !== '', 'missing required field rejected');
+  ok(C.validateInput('update_task', { id: 'a', status: 'finished' }) !== '', 'status outside the enum rejected');
+  ok(C.validateInput('update_task', { id: 'a', extra: 'x' }) !== '' && C.validateInput('update_task', { id: 5 }) !== '', 'unknown or mistyped field rejected');
+  ok(C.validateInput('rm_rf', {}) !== '', 'unknown tool rejected');
+
+  const CR = fs.mkdtempSync(path.join(os.tmpdir(), 'escouade-chat-'));
+  const ops = {
+    list: () => L.listTasks(CR),
+    create: (f) => L.createTask(CR, f, 5000),
+    update: (id, f) => L.updateTask(CR, id, f, 6000),
+    remove: (id) => L.deleteTask(CR, id),
+  };
+  const yes = async () => true, no = async () => false;
+  const made = await C.runTool('create_task', { title: 'Write the docs', status: 'doing' }, ops, no);
+  ok(!made.is_error && L.listTasks(CR)[0].id === 'write-the-docs' && L.listTasks(CR)[0].status === 'doing', 'create_task tool');
+  const listed = JSON.parse((await C.runTool('list_tasks', {}, ops, no)).content);
+  ok(listed.length === 1 && listed[0].title === 'Write the docs', 'list_tasks tool');
+  const upd = await C.runTool('update_task', { id: 'write-the-docs', status: 'review', description: 'Draft ready' }, ops, no);
+  ok(!upd.is_error && L.listTasks(CR)[0].status === 'review' && L.listTasks(CR)[0].description === 'Draft ready', 'update_task tool');
+  ok((await C.runTool('update_task', { id: 'nope', title: 'x' }, ops, no)).is_error, 'update of a missing task is an error result');
+  ok((await C.runTool('update_task', { id: '../../etc', title: 'x' }, ops, no)).is_error && fs.readdirSync(path.join(CR, 'tasks')).length === 1, 'task id cannot escape the tasks folder');
+  ok((await C.runTool('delete_task', { id: 'write-the-docs' }, ops, no)).is_error && L.listTasks(CR).length === 1, 'delete declined by the user keeps the task');
+  ok(!(await C.runTool('delete_task', { id: 'write-the-docs' }, ops, yes)).is_error && L.listTasks(CR).length === 0, 'delete confirmed by the user');
+  ok((await C.runTool('create_task', { title: 5 }, ops, no)).content.includes('INVALID_JSON'), 'invalid input never reaches the task files');
+
+  const echoed = C.sanitizeEcho([{ type: 'thinking' }, { type: 'text', text: 'a' }, { type: 'tool_use', id: '1' }, { type: 'fallback' }, { type: 'tool_use', id: '2' }]);
+  ok(echoed.length === 3 && echoed[0].type === 'text' && echoed[2].id === '2', 'blocks before a fallback are not echoed back');
+
+  // --- chat.js: claude CLI backend -------------------------------------------------------------
+  const args = C.cliArgs({ dataRoot: CR, sessionId: 'abc' });
+  ok(args[args.indexOf('--add-dir') + 2].startsWith('--') && args.includes('--resume') && args[args.indexOf('--resume') + 1] === 'abc', 'cli args: --add-dir takes one value, session resumed');
+  ok(C.parseCliLine('not json').length === 0, 'non-JSON CLI output ignored');
+  const evs = C.parseCliLine(JSON.stringify({ type: 'assistant', session_id: 's1', message: { content: [{ type: 'text', text: 'Hi' }, { type: 'tool_use', name: 'Write', input: { file_path: '/t/a.md' } }] } }));
+  ok(evs[0].session === 's1' && evs[1].text === 'Hi' && evs[2].tool === 'Write: /t/a.md', 'assistant CLI line parsed');
+
+  // A stand-in for the claude CLI: prints stream-json lines, echoing the prompt it got on stdin.
+  const fake = path.join(CR, 'fake-claude.js');
+  fs.writeFileSync(fake, `
+    let p = ''; process.stdin.on('data', (d) => p += d); process.stdin.on('end', () => {
+      const out = (o) => console.log(JSON.stringify(o));
+      out({ type: 'system', subtype: 'init', session_id: 'sess-9' });
+      if (p === 'fail') { out({ type: 'result', is_error: true, result: 'not logged in' }); process.exit(1); }
+      out({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: 'x.md' } }] } });
+      out({ type: 'assistant', message: { content: [{ type: 'text', text: 'You said: ' + p }] } });
+      out({ type: 'result', is_error: false, result: 'You said: ' + p, session_id: 'sess-9' });
+    });`);
+  let said = ''; const notes = [];
+  const run = (prompt) => C.runCli({ command: process.execPath, prefixArgs: [fake], prompt, dataRoot: CR, cwd: CR, ctl: {},
+    onText: (t) => { said += t; }, onNote: (k, t) => notes.push(k + ':' + t) });
+  const res = await run('bonjour');
+  ok(res.sessionId === 'sess-9' && said === 'You said: bonjour' && notes[0] === 'tool:Read: x.md', 'CLI turn: text, tool note and session id');
+  let cliErr = ''; try { await run('fail'); } catch (e) { cliErr = e.message; }
+  ok(cliErr === 'not logged in', 'CLI error result surfaced');
+  let missing = ''; try { await C.runCli({ command: path.join(CR, 'no-such-claude'), prompt: 'x', dataRoot: CR, cwd: CR, ctl: {}, onText() {}, onNote() {} }); } catch (e) { missing = e.message; }
+  ok(missing.includes('not found'), 'missing CLI reported');
+  try { fs.rmSync(CR, { recursive: true, force: true }); } catch (e) { /* */ }
+
   console.log('\n' + passed + ' tests passed.');
 } finally {
   try { fs.rmSync(ROOT, { recursive: true, force: true }); } catch (e) { /* */ }
 }
+})().catch((e) => { console.error(e); process.exit(1); });

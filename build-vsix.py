@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Build an installable .vsix without vsce (plain Python 3, no dependencies).
+# Run `npm install --omit=dev` first: the Chat tab's API backend needs node_modules in the package.
 # Usage: python build-vsix.py [output_dir]   (default: current folder)
 import sys, os, json, zipfile
 
@@ -10,9 +11,19 @@ name, ver, pub = pkg["name"], pkg["version"], pkg["publisher"]
 desc, disp = pkg.get("description", ""), pkg.get("displayName", pkg["name"])
 out = os.path.join(OUT_DIR, f"{name}-{ver}.vsix")
 
-FILES = ["package.json", "extension.js", "lib.js", "README.md", "CHANGELOG.md", "LICENSE",
+FILES = ["package.json", "extension.js", "lib.js", "chat.js", "README.md", "CHANGELOG.md", "LICENSE",
          "media/panel.css", "media/panel.js", "media/icone.svg"]
 FILES = [f for f in FILES if os.path.exists(os.path.join(SRC, f))]
+
+# Runtime dependencies: only what `require` loads (same filter as .vscodeignore).
+SKIP_EXT = (".map", ".ts", ".mts", ".cts", ".mjs", ".md")
+for base, dirs, names in os.walk(os.path.join(SRC, "node_modules")):
+    dirs[:] = [d for d in dirs if d not in ("src", ".bin")]
+    for n in names:
+        if not n.endswith(SKIP_EXT):
+            FILES.append(os.path.relpath(os.path.join(base, n), SRC).replace(os.sep, "/"))
+if not any(f.startswith("node_modules/") for f in FILES):
+    print("warning: node_modules is missing, the Chat tab's API backend will not work. Run: npm install --omit=dev")
 
 content_types = (
     '<?xml version="1.0" encoding="utf-8"?>\n'
@@ -23,6 +34,8 @@ content_types = (
     '<Default Extension="svg" ContentType="image/svg+xml"/>\n'
     '<Default Extension="md" ContentType="text/markdown"/>\n'
     '<Default Extension="vsixmanifest" ContentType="text/xml"/>\n'
+    '<Default Extension="cjs" ContentType="application/javascript"/>\n'
+    '<Default Extension="txt" ContentType="text/plain"/>\n'
     '</Types>')
 
 def esc(s):
