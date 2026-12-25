@@ -1,0 +1,52 @@
+{
+  "name": "escouade",
+  "displayName": "Escouade",
+  "description": "A side panel for tasks (list + kanban), Claude Code conversations, agents in git worktrees, and a change history — backed by plain .md files in your workspace.",
+  "version": "0.2.0",
+  "publisher": "your-publisher-id",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/HAMMOUDAmustaphaahmed/escoude-vs-code.git" },
+  "bugs": { "url": "https://github.com/HAMMOUDAmustaphaahmed/escoude-vs-code/issues" },
+  "keywords": ["tasks", "kanban", "todo", "agents", "claude", "markdown"],
+  "engines": { "vscode": "^1.94.0" },
+  "categories": ["Other", "Notebooks"],
+  "activationEvents": ["onStartupFinished"],
+  "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": true },
+    "virtualWorkspaces": true
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        { "id": "escouade", "title": "Escouade", "icon": "media/icone.svg" }
+      ]
+    },
+    "views": {
+      "escouade": [
+        { "id": "escouade.panel", "name": "Escouade", "type": "webview" }
+      ]
+    },
+    "commands": [
+      { "command": "escouade.open", "title": "Escouade: Open panel" },
+      { "command": "escouade.newTask", "title": "Escouade: New task", "icon": "$(add)" },
+      { "command": "escouade.refresh", "title": "Escouade: Refresh", "icon": "$(refresh)" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "escouade.newTask", "when": "view == escouade.panel", "group": "navigation@1" },
+        { "command": "escouade.refresh", "when": "view == escouade.panel", "group": "navigation@2" }
+      ]
+    },
+    "configuration": {
+      "title": "Escouade",
+      "properties": {
+        "escouade.dataDir": {
+          "type": "string",
+          "default": "",
+          "description": "Absolute path to the data directory holding tasks/, reference/ and history.jsonl. Leave empty to use ~/.escouade."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,7 @@
+.gitignore
+.vscode/**
+.vscode-test/**
+test.js
+build-vsix.py
+**/*.vsix
+**/.DS_Store
